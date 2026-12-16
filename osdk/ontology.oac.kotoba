@@ -1,0 +1,136 @@
+; Pure Kotoba S-form Companion Ontology for kotoba-lang/setup-kbb
+; Conforms to kotoba/oac/v1 S-form (zero EDN reader tags, Data != Authority).
+; Primary executable OSDK SSOT: osdk/ontology.mts + osdk/runtime.mts
+
+(ontology kotoba.lang.kbbrunnersetup.ontology
+  (:version 1)
+  (:schema-version "kotoba/oac/v1")
+  (:status :active-companion)
+  (:verification-state :confirmed)
+  (:as-of "2026-12-16")
+  (:authority "kotoba-lang/setup-kbb")
+  (:iri-base "https://itonami.cloud/ns/kbb-runner-setup#")
+  (:imports ["lang/ontology-as-code.kotoba" "west-manifest/docs/process-cycle/ontology/oac/governance-core.kotoba" "itonami/ontology/oac-keisan-shushu.kotoba"])
+
+  (class :kbb-runner-setup/RunnerInstallation
+    (:extends [:kotoba/Resource])
+    (:implements [:gov/DomainGovernedArtifact :gov/DomainGovernedArtifact])
+    (:verification-state :confirmed)
+    (:primary-key :kbb-runner-setup/installationId)
+    (:required [:kbb-runner-setup/installationId :kbb-runner-setup/runnerVersion :kbb-runner-setup/installTimestamp :kbb-runner-setup/pathAdded :kbb-runner-setup/runnerTempDir :kbb-runner-setup/stepId :kbb-runner-setup/actionId])
+    (:invariant "A RunnerInstallation must have at least one associated PinnedReference of kind kotoba-ref and one of kind engine-ref before pathAdded can be")
+    (:meaning "Ensures that kbb is available on PATH without requiring a JVM, replacing the cognitect runner that cannot discover .cljk files."))
+
+  (class :kbb-runner-setup/PinnedReference
+    (:extends [:kotoba/Resource])
+    (:implements [:gov/DomainGovernedArtifact :gov/DomainGovernedArtifact])
+    (:verification-state :confirmed)
+    (:primary-key :kbb-runner-setup/referenceId)
+    (:required [:kbb-runner-setup/referenceId :kbb-runner-setup/repoOwner :kbb-runner-setup/repoName :kbb-runner-setup/commitSha :kbb-runner-setup/referenceKind :kbb-runner-setup/installationId])
+    (:invariant "Every PinnedReference must have a non-empty commitSha matching a 40-character hex string, and no reference may be modified after binding.")
+    (:meaning "Guarantees reproducible builds by locking repository references to exact commit SHAs rather than mutable branch heads."))
+
+  (class :kbb-runner-setup/CiWorkflowStep
+    (:extends [:kotoba/Resource])
+    (:implements [:gov/DomainGovernedArtifact :gov/DomainGovernedArtifact])
+    (:verification-state :confirmed)
+    (:primary-key :kbb-runner-setup/stepId)
+    (:required [:kbb-runner-setup/stepId :kbb-runner-setup/stepName :kbb-runner-setup/command :kbb-runner-setup/exitCode :kbb-runner-setup/executedAt :kbb-runner-setup/fileId])
+    (:invariant "A CiWorkflowStep with exitCode 0 must have at least one associated CljkSourceFile with testCount greater than zero.")
+    (:meaning "Prevents the false-success scenario where the cognitect runner reports 'Ran 0 tests' by ensuring .cljk files are discoverable and contain te"))
+
+  (class :kbb-runner-setup/EngineBinding
+    (:extends [:kotoba/Resource])
+    (:implements [:gov/DomainGovernedArtifact :gov/DomainGovernedArtifact])
+    (:verification-state :confirmed)
+    (:primary-key :kbb-runner-setup/bindingId)
+    (:required [:kbb-runner-setup/bindingId :kbb-runner-setup/runnerCommit :kbb-runner-setup/engineCommit :kbb-runner-setup/compatible :kbb-runner-setup/boundAt :kbb-runner-setup/referenceId])
+    (:invariant "An ActionDefinition targeting kotoba-lang/setup-kbb must not reference a repository path containing hasSymlink true CljkSourceFile records.")
+    (:meaning "Enforces the constraint that kotoba-lang/kotoba's tree contains symlinks GitHub cannot download as an action, necessitating a separate repos"))
+
+  (class :kbb-runner-setup/CljkSourceFile
+    (:extends [:kotoba/Resource])
+    (:implements [:gov/DomainGovernedArtifact :gov/DomainGovernedArtifact])
+    (:verification-state :confirmed)
+    (:primary-key :kbb-runner-setup/fileId)
+    (:required [:kbb-runner-setup/fileId :kbb-runner-setup/filePath :kbb-runner-setup/testCount :kbb-runner-setup/lastModified :kbb-runner-setup/hasSymlink])
+    (:invariant "An EngineBinding with compatible false must block any CiWorkflowStep from referencing its associated RunnerInstallation.")
+    (:meaning "Maintains a stable, auditable relationship between the kbb runner binary and its JVM-free engine counterpart."))
+
+  (class :kbb-runner-setup/ActionDefinition
+    (:extends [:kotoba/Resource])
+    (:implements [:gov/DomainGovernedArtifact :gov/DomainGovernedArtifact])
+    (:verification-state :confirmed)
+    (:primary-key :kbb-runner-setup/actionId)
+    (:required [:kbb-runner-setup/actionId :kbb-runner-setup/actionName :kbb-runner-setup/inputCount :kbb-runner-setup/outputCount :kbb-runner-setup/versionTag])
+    (:invariant "Data != Authority; requires VALIDATE_ONLY before execution.")
+    (:meaning "The GitHub Action definition (action.yml) that orchestrates the kbb installation and PATH configuration."))
+
+  (relation :kbb-runner-setup/installationUsesReference
+    (:from :kbb-runner-setup/RunnerInstallation)
+    (:to :kbb-runner-setup/PinnedReference)
+    (:foreign-key :kbb-runner-setup/installationId))
+
+  (relation :kbb-runner-setup/bindingConnectsRunnerToEngine
+    (:from :kbb-runner-setup/PinnedReference)
+    (:to :kbb-runner-setup/EngineBinding)
+    (:foreign-key :kbb-runner-setup/referenceId))
+
+  (relation :kbb-runner-setup/workflowStepInvokesRunner
+    (:from :kbb-runner-setup/CiWorkflowStep)
+    (:to :kbb-runner-setup/RunnerInstallation)
+    (:foreign-key :kbb-runner-setup/stepId))
+
+  (relation :kbb-runner-setup/sourceFileExecutedByStep
+    (:from :kbb-runner-setup/CljkSourceFile)
+    (:to :kbb-runner-setup/CiWorkflowStep)
+    (:foreign-key :kbb-runner-setup/fileId))
+
+  (relation :kbb-runner-setup/actionOrchestratesInstallation
+    (:from :kbb-runner-setup/ActionDefinition)
+    (:to :kbb-runner-setup/RunnerInstallation)
+    (:foreign-key :kbb-runner-setup/actionId))
+
+  (cross-relation :kbb-runner-setup/kbbRunnerSetupToRepositoryAnchor
+    (:from :kbb-runner-setup/RunnerInstallation)
+    (:target-ontology "west-manifest.governance-core")
+    (:to :gov/RepositoryAnchor)
+    (:foreign-key :kbb-runner-setup/repositoryAnchorId))
+
+  (cross-relation :kbb-runner-setup/kbbRunnerSetupToCanonicalParent
+    (:from :kbb-runner-setup/RunnerInstallation)
+    (:target-ontology "itonami.oac.keisan.shushu")
+    (:to :oac/SekaiShushuDomain)
+    (:foreign-key :kbb-runner-setup/canonicalTargetId))
+
+  (action :kbb-runner-setup/install-kbb-runner
+    (:target :kbb-runner-setup/RunnerInstallation)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Creates a new RunnerInstallation record by fetching kotoba and engine repositories at pinned commits into RUNNER_TEMP and placing kbb on PATH."))
+
+  (action :kbb-runner-setup/verify-engine-compatibility
+    (:target :kbb-runner-setup/EngineBinding)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Validates that the pinned runner commit and engine commit are compatible and updates the compatible flag accordingly."))
+
+  (action :kbb-runner-setup/register-cljk-source
+    (:target :kbb-runner-setup/CljkSourceFile)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Registers a .cljk source file for tracking, detecting test forms and symlink presence to prevent false-positive 'Ran 0 tests' outcomes."))
+
+  (action :kbb-runner-setup/record-workflow-execution
+    (:target :kbb-runner-setup/CiWorkflowStep)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Logs the outcome of a kbb invocation within a CI workflow step, capturing exit code and command details."))
+
+  (action :kbb-runner-setup/update-action-definition
+    (:target :kbb-runner-setup/ActionDefinition)
+    (:execution-protocol :validate-only-then-execute)
+    (:authority :none-data-only)
+    (:meaning "Refreshes the action definition metadata when action.yml inputs, outputs, or version tags change."))
+
+)
